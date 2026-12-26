@@ -323,7 +323,7 @@
   const byId = Object.fromEntries(DATA.rows.map((r) => [r.id, r]));
 
   (function renderCrossLingual() {
-    const W = 980, rowH = 30, pad = { l: 175, r: 95, t: 16, b: 30 };
+    const W = 980, rowH = 30, pad = { l: 175, r: 168, t: 16, b: 30 };
     const H = pad.t + pad.b + clPairs.length * rowH;
     const cw = W - pad.l - pad.r;
     const x = (v) => pad.l + v * cw;
