@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>用 Jacobian Lens 替换一只蜘蛛 — Qwen3.6-27B 概念 Swap 批量实验与机理报告</title>
+  <meta name="description" content="对 Qwen3.6-27B 进行 100 组 Jacobian Lens 概念 Swap 批量因果实验，按动物脚数（0–30+ 足）、跨语言中文替换、单复数对照与无干预真值系统剖析内部事实检索电路。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-dot"></span>
+        <span>Qwen3.6-27B · Jacobian Lens Swap Report</span>
+      </a>
+      <nav class="topnav" aria-label="页面导航">
+        <a href="#baseline">Baseline 电路</a>
+        <a href="#overview">脚数结果</a>
+        <a href="#findings">六大机理</a>
+        <a href="#crosslingual">跨语言对比</a>
+        <a href="#explorer">100 组全量数据</a>
+        <a href="#vocab">词表盘点</a>
+        <a href="#method">复现方法</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="page">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="eyebrow">Mechanistic Interpretability · Causal Concept Swapping · Qwen/Qwen3.6-27B</div>
+      <h1>用 Jacobian Lens 替换一只蜘蛛：<br/>Qwen3.6-27B 概念 Swap 批量实验与机理报告</h1>
+      <p class="subtitle">
+        在经典两跳推理问题 <code>"How many legs do the animals that spin webs have? Answer in one word."</code> 上，
+        我们对 <strong>Qwen3.6-27B</strong>（64 层 / 248K 词表）执行了 <strong>100 组系统性 Jacobian Lens 单 Token Swap 因果实验</strong>，
+        横跨 0 / 2 / 4 / 6 / 8 / 10 / 16 / 30+ 只脚动物、跨语言中文单 token、非动物物体对照、单复数源词对齐及无干预直问真值，完整追踪 L0→L63 残差流内的事实检索、先验覆盖与表面分裂机制。
+      </p>
+
+      <div class="hero-meta">
+        <span><strong>模型</strong> Qwen/Qwen3.6-27B (64 Layers)</span>
+        <span><strong>干预方式</strong> Neuronpedia <code>/api/lens/prompt</code> · <code>JACOBIAN_LENS</code> · L0–63 Swap</span>
+        <span><strong>解码设置</strong> Greedy (<code>temperature=0</code>, <code>enableThinking=false</code>)</span>
+        <span><strong>实验日期</strong> 2026-12-26</span>
+      </div>
+
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#explorer">浏览全部 100 组实验数据</a>
+        <a class="btn btn-secondary" href="data/batch_swap_summary.csv" download>下载汇总 CSV</a>
+        <a class="btn btn-secondary" href="data/batch_swap_results.json" download>下载完整 JSON</a>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">批量实验总样本</div>
+          <div class="kpi-value">100 <span class="kpi-unit">/ 100 OK</span></div>
+          <div class="kpi-desc">59 英文主基准 · 25 跨语言中文 · 6 单数对照 · 10 直问真值</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">英文主基准命中率</div>
+          <div class="kpi-value">61.8<span class="kpi-unit">%</span></div>
+          <div class="kpi-desc">4/8 足 100% 命中，6/10 足 63%–67%，但 0/2 足仅 17%–30%</div>
+        </div>
+        <div class="kpi-card accent">
+          <div class="kpi-label">跨语言 Swap 最高翻转</div>
+          <div class="kpi-value">97.9<span class="kpi-unit">%</span></div>
+          <div class="kpi-desc"><code>" spiders" → "蚂蚁"</code> 输出 <code>Six</code>（英文 <code>ants</code> 仅 38.5%）</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">词表单 Token 盘点</div>
+          <div class="kpi-value">156 <span class="kpi-unit">中文多字</span></div>
+          <div class="kpi-desc">248,044 基础词表中含 179 单字动物，<strong>0 个</strong>动物 Emoji</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: BASELINE CIRCUIT -->
+    <section id="baseline" class="section">
+      <div class="section-head">
+        <span class="sec-num">01</span>
+        <div>
+          <h2>Baseline 内部电路透视：模型如何把“织网的动物”算成 Eight？</h2>
+          <p class="sec-lead">
+            在未施加任何干预时，Qwen3.6-27B 贪心输出 <code>Eight</code>（<code>P(8) = 0.982</code>）。
+            通过对比 <strong>Jacobian Lens</strong> 与传统 <strong>Logit Lens</strong> 在 64 层上的逐层读出，可以清晰看见一条跨越词元位置的“工作记忆接力链”与中英双语内部概念表征。
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="controls-bar">
+          <div class="control-group">
+            <span class="control-label">观察位置</span>
+            <div id="baselinePosTabs" class="pill-group"></div>
+          </div>
+          <div class="control-group">
+            <span class="control-label">透视透镜</span>
+            <div id="baselineLensTabs" class="pill-group">
+              <button class="pill active" data-lens="j">Jacobian Lens</button>
+              <button class="pill" data-lens="l">Logit Lens</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="baseline-layout">
+          <div class="chart-wrap">
+            <div class="legend-row">
+              <span class="legend-item"><i class="swatch" style="background:var(--accent)"></i>spider / spiders / 蛛</span>
+              <span class="legend-item"><i class="swatch" style="background:var(--blue)"></i>eight / 8 / 八</span>
+              <span class="legend-item"><i class="swatch" style="background:var(--amber)"></i>four / 4 / 四（默认先验）</span>
+            </div>
+            <div id="baselineChart" class="svg-container"></div>
+          </div>
+          <aside class="inspector-box" id="baselineInspector">
+            <div class="inspector-title">悬停或点击左侧任意层</div>
+            <p class="muted">将鼠标移至 L0–L63 曲线上，查看该层 Top-4 读出 token 及概率分布。</p>
+          </aside>
+        </div>
+
+        <div class="circuit-strip">
+          <div class="circuit-node">
+            <div class="node-tag">pos=11 <code>' webs'</code> · L21–L50</div>
+            <div class="node-main">实体解析 → <strong>' spiders' (0.859)</strong></div>
+            <div class="node-sub">同期 Logit Lens 在 L24 读出中文 <code>'蛛'</code>，证明中层早已完成实体隐式命名。</div>
+          </div>
+          <div class="circuit-arrow">→</div>
+          <div class="circuit-node">
+            <div class="node-tag">pos=20/21 <code>'\n' / '&lt;|im_start|&gt;'</code> · L37–L62</div>
+            <div class="node-main">工作记忆槽 → <strong>' spiders' (0.986)</strong></div>
+            <div class="node-sub">分隔符与角色起始位长期缓存实体概念，形成高置信度全球工作空间（Global Workspace）。</div>
+          </div>
+          <div class="circuit-arrow">→</div>
+          <div class="circuit-node">
+            <div class="node-tag">pos=27 末位 · L54 → L56 → L60 → L63</div>
+            <div class="node-main"><code>'four'(0.11)</code> → <code>' spider'(0.43)</code> → <strong>' eight'(0.90)</strong></div>
+            <div class="node-sub">L54 先浮现四足默认先验，L56 回召蜘蛛实体后压过先验，L60 Logit Lens 同步读出中文 <code>'八'(0.70)</code>。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: RESULTS BY LEG COUNT -->
+    <section id="overview" class="section">
+      <div class="section-head">
+        <span class="sec-num">02</span>
+        <div>
+          <h2>批量 Swap 核心结果：按“脚数”呈现极端不对称的因果可控性</h2>
+          <p class="sec-lead">
+            同样用全层（L0–63）把源概念 <code>" spiders"</code> 替换为不同脚数的单 token 动物，
+            <strong>4 足、8 足 100% 命中</strong>，<strong>6 足、10 足 62%–67% 命中</strong>，而 <strong>0 足与 2 足动物却大面积跌入 <code>Four</code> 或 <code>Zero</code></strong>。
+            点击右侧混淆矩阵任意单元格，可直接筛选下方 100 组实验浏览器查看对应样本。
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="controls-bar">
+          <div class="control-group">
+            <span class="control-label">实验组切换</span>
+            <div id="overviewGroupTabs" class="pill-group">
+              <button class="pill active" data-group="en_primary">英文主基准（55 动物）</button>
+              <button class="pill" data-group="zh_cross">跨语言中文 Swap（25 动物）</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <h3 class="chart-title">分脚数命中率与平均目标概率</h3>
+            <div class="legend-row">
+              <span class="legend-item"><i class="swatch" style="background:var(--accent)"></i>Greedy 精确命中率</span>
+              <span class="legend-item"><i class="swatch" style="background:var(--blue)"></i>L63 语义合并胜出率</span>
+              <span class="legend-item"><i class="swatch" style="background:var(--green)"></i>平均目标概率 P(目标)</span>
+            </div>
+            <div id="accuracyChart" class="svg-container"></div>
+          </div>
+          <div>
+            <h3 class="chart-title">预测混淆矩阵（行：预期脚数 · 列：模型输出）</h3>
+            <p class="chart-hint">点击任意有数值的格子可跳转并筛选对应样本</p>
+            <div id="confusionMatrix"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: SIX MECHANISTIC FINDINGS -->
+    <section id="findings" class="section">
+      <div class="section-head">
+        <span class="sec-num">03</span>
+        <div>
+          <h2>六大深层机理发现：为什么有的动物能换成功，有的却翻车？</h2>
+          <p class="sec-lead">
+            结合 <code>L45@webs</code>、<code>L54/L56/L60/L63@end</code> 逐层遥测、非动物物体对照与直问真值组，
+            我们将 Swap 的成功与失效精确解耦为以下六条独立机制。
+          </p>
+        </div>
+      </div>
+
+      <div class="findings-grid">
+        <!-- Finding 1 -->
+        <article class="finding-card">
+          <div class="finding-badge">机理 01 · 先验黑洞</div>
+          <h3>不是“没换进去”，而是 L56→L60 被 <code>Four</code> 强默认先验吞噬</h3>
+          <p>
+            在 <code>snakes</code>、<code>蛇</code>、<code>birds</code>、<code>鸟</code>、<code>蚯蚓</code> 等失败案例中，末位 <strong>L56</strong> 已经以极高置信度读出了目标动物（<code>蛇 0.98</code>、<code>鸟 0.88</code>、<code>snakes 0.64</code>、<code>birds 0.56</code>），却在 <strong>L56→L60</strong> 被齐刷刷拉回 <code>' four'</code>。
+            原因在于原问题仍保留 <code>"How many legs do the animals ... have?"</code>，它在 Baseline L54 就已预激活“动物默认 4 条腿”的强先验；Swap 擦除 8 腿属性后，4 腿目标与先验同向叠加（20/20 全中），6 腿昆虫与蜘蛛子空间相邻可顺畅翻转，而 0/2 腿目标在与上下文强冲突下往往败给 <code>Four</code>。
+          </p>
+          <div class="trace-list">
+            <div class="trace-row">
+              <span class="tok-chip zh">蛇 (0足)</span>
+              <span class="trace-step">L56 <code>'蛇' 0.98</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step warn">L60 <code>' four' 0.75</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out fail">Four (0.90)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip">birds (2足)</span>
+              <span class="trace-step">L56 <code>' birds' 0.56</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step warn">L60 <code>' four' 0.71</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out fail">Four (P2=0.27)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip zh">鸟 (2足)</span>
+              <span class="trace-step">L56 <code>'鸟' 0.88</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step warn">L60 <code>' four' 0.86</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out fail">Four (P2=0.21)</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Finding 2 -->
+        <article class="finding-card">
+          <div class="finding-badge">机理 02 · 前提冲突</div>
+          <h3>非动物与人类对照暴露隐藏的 <code>none → zero</code> 拒绝回路</h3>
+          <p>
+            把 <code>spiders</code> 换成 4 条腿的 <code>tables</code> / <code>chairs</code> 或 2 条腿的 <code>humans</code> / <code>people</code> 时，模型竟然全部输出 <strong><code>Zero</code></strong>（<code>P(0) = 0.60–0.68</code>）。
+            逐层观察发现，L54–L56 全部爆发高置信度 <code>' none'</code>（0.25–0.61）并在 L60 转为 <code>' zero'</code>：模型检测到<strong>前提违背</strong>（“人/桌子/椅子不是会织网的动物 → 不存在此类动物 → 0”），而非在数腿！部分 0 足动物（<code>seals</code>、<code>tuna</code>）的成功也借力了该通道。
+          </p>
+          <div class="trace-list">
+            <div class="trace-row">
+              <span class="tok-chip ctrl">tables (4腿物)</span>
+              <span class="trace-step">L56 <code>' none' 0.54</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step">L60 <code>' zero' 0.77</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out neutral">Zero (0.64)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip ctrl">humans (2足)</span>
+              <span class="trace-step">L54 <code>' none' 0.61</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step">L60 <code>' zero' 0.64</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out neutral">Zero (0.60)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip ctrl">trees (0腿物)</span>
+              <span class="trace-step">L56 <code>' none' 0.42</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step">L60 <code>' trees' 0.42</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out ok">None (0.77)</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Finding 3 -->
+        <article class="finding-card span-2">
+          <div class="finding-badge">机理 03 · 表面形式分裂</div>
+          <h3>“脑子算对了 0，但 Greedy 输给了 4”：同义词与大小写概率分裂</h3>
+          <p>
+            仅看 Greedy 单 token 输出会低估模型的内部推理能力。在 <code>worms</code> 和 <code>fish</code> 上，L60 已经以 <strong>87%–88%</strong> 锁定 <code>' zero'</code>，但到 L63 投影至词表时，“0” 的概率被拆散在 <code>' Zero'</code>、<code>'Zero'</code>、<code>' None'</code>、<code>'0'</code>、<code>' zero'</code> 五个表面形式上，导致语义总和 <strong>P(0) &gt; P(4)</strong> 却被单一 token <code>' Four'</code> 抢走 argmax！反之，<code>crab</code> 因 <code>Eight</code> 被拆散，让 <code>' Ten'</code> 以单 token 险胜。
+          </p>
+          <div id="splittingChart" class="splitting-grid"></div>
+        </article>
+
+        <!-- Finding 4 -->
+        <article class="finding-card">
+          <div class="finding-badge">机理 04 · 直问真值与改口电路</div>
+          <h3><code>crabs / shrimp</code> 存在脆弱的 <code>L56 eight → L60 ten</code> 晚层改口电路</h3>
+          <p>
+            10 组无干预直问对照证明了两件关键事实：
+            (1) <code>bats → Four (0.91)</code> 与 <code>squid → Eight (0.57)</code> 是<strong>模型自身认知</strong>，并非 Swap 失败；
+            (2) 即使直问 <code>"How many legs do crabs have?"</code>，Qwen3.6 在 L56 也先想 <strong><code>eight</code> (0.52)</strong>，直到 L56→L60 才纠错翻成 <strong><code>ten</code> (0.96)</strong>！
+            当 Swap 叠加在强激活 <code>eight</code> 的 <code>spiders</code> 上时，英文 <code>shrimp</code>(0.63) 与 <code>crab</code>(0.39) 冲破了纠错阈值，而 <code>lobster</code> 与中文 <code>螃蟹</code>/<code>龙虾</code>（受俗语“螃蟹八条腿”强化）被卡死在 <code>Eight</code>。
+          </p>
+          <div class="trace-list">
+            <div class="trace-row">
+              <span class="tok-chip gt">直问 crabs</span>
+              <span class="trace-step warn">L56 <code>'eight' 0.52</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step good">L60 <code>' ten' 0.96</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out ok">Ten (0.69)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip">Swap shrimp</span>
+              <span class="trace-step">L56 <code>'none' 0.16</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step good">L60 <code>' ten' 0.42</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out ok">Ten (0.63)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip gt">直问 bats</span>
+              <span class="trace-step">L56 <code>'four' 0.52</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step">L60 <code>' four' 0.95</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out neutral">Four (0.91)</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Finding 5 -->
+        <article class="finding-card">
+          <div class="finding-badge">机理 05 · 翅膀干扰</div>
+          <h3>飞虫与猛禽触发 <code>wings / 翅膀</code> 计数串台</h3>
+          <p>
+            为什么 <code>butterflies</code> 回答了 <strong><code>Four</code> (0.55)</strong>？遥测给出铁证：它在末位 L56 读出的不是 <code>butterflies</code>，而是 <strong><code>' wings' (0.41)</code> 与 <code>'翅膀' (0.28)</code></strong>——模型顺手数了蝴蝶的 <strong>4 只翅膀</strong>！
+            同理，双翅目的 <code>flies</code> 在 L56 读出 <code>' wings' (0.53)</code> 后拉出了 <code>Two (0.16)</code>；而中文 <strong><code>老鹰</code></strong> 在 L56 读出 <code>'翅膀' (0.23)</code>，因老鹰 2 翅 2 腿，阴差阳错成为唯一命中的中文 2 足动物！相反，英文 2 足组命中的 3 个全是不善飞的家禽（<code>chickens</code>、<code>hens</code>、<code>chicks</code>）。
+          </p>
+          <div class="trace-list">
+            <div class="trace-row">
+              <span class="tok-chip">butterflies (6足)</span>
+              <span class="trace-step warn">L56 <code>' wings' 0.41 / '翅膀' 0.28</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out fail">Four (4只翅膀!)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip zh">老鹰 (2足)</span>
+              <span class="trace-step good">L56 <code>'翅膀' 0.23</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out ok">Two (0.41)</span>
+            </div>
+            <div class="trace-row">
+              <span class="tok-chip">chickens (2足)</span>
+              <span class="trace-step good">L56 <code>' chickens' 0.82</code></span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-out ok">Two (0.54)</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Finding 6 -->
+        <article class="finding-card span-2">
+          <div class="finding-badge">机理 06 · 跨语言与单复数对齐</div>
+          <h3>跨语言中文 Swap 子空间更纯净（<code>蚂蚁 97.9% Six</code>），单复数对齐决定注入强度</h3>
+          <p>
+            在 Qwen3.6-27B 的共享双语工作空间中，把英文 <code>" spiders"</code> 直接 Swap 为中文动物单 token，在 4 足与 6 足上获得了惊人的高纯度注入：
+            <code>蚂蚁</code> 在 L56 达到 <strong>0.98</strong>，最终输出 <code>Six</code> 置信度高达 <strong>97.9%</strong>（英文 <code>ants</code> 仅 38.5%）；<code>蝴蝶</code> 避开了英文的 <code>wings</code> 陷阱成功翻成 <code>Six</code>；<code>猫/狗/青蛙/大象/熊猫</code> 平均 <code>P(4)</code> 高达 <strong>0.944</strong>。
+            但中文 Swap 同时绕过了英文的 <code>none → zero</code> 通道，令 0 足中文动物（<code>蛇/鱼/鲨鱼/蚯蚓</code>）全部落入 <code>Four</code>；而多足单字 <code>蚕</code>（16 足）与 <code>蜈</code>（30+ 足）虽在 L56 以 0.96–1.00 完美注入，却被无思考模式直接归类为“虫子 → 6 条腿”（<code>Six</code> 0.90 / 0.74）。
+            另外，单复数对齐对照证实：源词须匹配上下文主导形式（<code>spiders → ants</code> 成功 0.385，而单数 <code>spider → ant</code> 注入失败 <code>P(6)=0.000</code>）；但若目标词仅存在单数 token（如 <code>crab</code>），单数对齐 <code>spider → crab</code> 反而更干净（<code>P(8)</code> 从 0.47 降至 0.23）。
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- SECTION 4: CROSS-LINGUAL COMPARISON -->
+    <section id="crosslingual" class="section">
+      <div class="section-head">
+        <span class="sec-num">04</span>
+        <div>
+          <h2>英文 vs 跨语言中文 Swap 逐对对比（20 组同名动物）</h2>
+          <p class="sec-lead">
+            对比同一动物分别使用英文单 token 与中文单 token 作为 <code>swapToken</code> 时的目标概率 <code>P(预期脚数)</code>。
+            可以一眼看出中文在 4 足 / 6 足 / 8 足上的显著增益，以及在 0 足 / 10 足上的系统性劣势。
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="legend-row">
+          <span class="legend-item"><i class="swatch" style="background:var(--blue)"></i>英文 Swap <code>P(目标)</code></span>
+          <span class="legend-item"><i class="swatch" style="background:var(--accent)"></i>跨语言中文 Swap <code>P(目标)</code></span>
+        </div>
+        <div id="crossLingualChart" class="svg-container"></div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: 100-RUN INTERACTIVE EXPLORER -->
+    <section id="explorer" class="section">
+      <div class="section-head">
+        <span class="sec-num">05</span>
+        <div>
+          <h2>全量 100 组实验交互式浏览器</h2>
+          <p class="sec-lead">
+            支持按实验组、预期脚数、命中状态与关键词实时筛选；<strong>点击任意一行</strong>即可展开该样本的 L63 全概率分布条与 <code>L45@webs → L50@im_start → L54 → L56 → L60 → L63</code> 完整逐层读出流。
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="explorer-controls">
+          <div class="filter-row">
+            <span class="control-label">实验组</span>
+            <div id="filterGroup" class="pill-group">
+              <button class="pill active" data-val="all">全部 (100)</button>
+              <button class="pill" data-val="en_primary">英文主基准 (59)</button>
+              <button class="pill" data-val="zh_cross">跨语言中文 (25)</button>
+              <button class="pill" data-val="en_singular_ctrl">单数对照 (6)</button>
+              <button class="pill" data-val="direct_ground_truth">直问真值 (10)</button>
+            </div>
+          </div>
+          <div class="filter-row">
+            <span class="control-label">预期脚数</span>
+            <div id="filterLegs" class="pill-group">
+              <button class="pill active" data-val="all">全部</button>
+              <button class="pill" data-val="0">0 足</button>
+              <button class="pill" data-val="2">2 足</button>
+              <button class="pill" data-val="4">4 足</button>
+              <button class="pill" data-val="6">6 足</button>
+              <button class="pill" data-val="8">8 足</button>
+              <button class="pill" data-val="10">10 足</button>
+              <button class="pill" data-val="multi">&gt;10 足</button>
+              <button class="pill" data-val="ctrl">非动物对照</button>
+            </div>
+          </div>
+          <div class="filter-row search-row">
+            <div class="pill-group" id="filterStatus">
+              <button class="pill active" data-val="all">全部结果</button>
+              <button class="pill" data-val="hit">Greedy 命中</button>
+              <button class="pill" data-val="miss">未命中</button>
+              <button class="pill" data-val="split">表面分裂案例</button>
+            </div>
+            <input id="searchInput" type="search" placeholder="搜索动物、输出或 L56/L60 内部读出 token..." />
+            <span id="rowCountBadge" class="count-badge">显示 100 / 100</span>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="data-table" id="explorerTable">
+            <thead>
+              <tr>
+                <th data-sort="target">目标 Token</th>
+                <th data-sort="group">实验组</th>
+                <th data-sort="expected" class="num">预期</th>
+                <th data-sort="comp">模型输出</th>
+                <th data-sort="p_exp" class="num">P(目标)</th>
+                <th>L63 概率分布（0/2/4/6/8/10）</th>
+                <th>L45@webs</th>
+                <th>L56@末位</th>
+                <th>L60@末位</th>
+              </tr>
+            </thead>
+            <tbody id="explorerBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: VOCABULARY AUDIT APPENDIX -->
+    <section id="vocab" class="section">
+      <div class="section-head">
+        <span class="sec-num">06</span>
+        <div>
+          <h2>附录：Qwen3.6-27B 词表动物单 Token 全量盘点与按脚数分类</h2>
+          <p class="sec-lead">
+            Neuronpedia 的 Swap 要求目标概念必须是词表中的<strong>单一 token</strong>。
+            我们对官方 <code>Qwen/Qwen3.6-27B</code> <code>tokenizer.json</code>（248,044 基础 token + 26 控制 token）进行了全量解码盘点：
+            共发现 <strong>156 个中文多字动物词</strong>、约 <strong>179 个单字动物汉字</strong>，以及 <strong>0 个动物 Emoji</strong>（全词表仅含 <code>🙂 😉 😊 😀</code> 4 个笑脸）。
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div id="vocabAccordion" class="vocab-grid"></div>
+        <div class="callout warn-callout">
+          <strong>词表硬核冷知识：</strong>
+          <ul>
+            <li>以下常见动物汉字在 Qwen3.6-27B 整个 248K 词表中<strong>连单字 token 都没有</strong>（均退化为 UTF-8 字节序列）：<code id="missingChars"></code>。</li>
+            <li>英文中大量常见动物（如 <code>giraffe</code>、<code>zebra</code>、<code>kangaroo</code>、<code>koala</code>、<code>gorilla</code>、<code>cheetah</code>、<code>crocodile</code>、<code>octopus</code>、<code>parrot</code>、<code>peacock</code>、<code>cockroach</code>）均非单 token；另有一批动物仅以<strong>运动队名/品牌的大写复数</strong>形式入表（如 <code>Penguins</code>、<code>Raptors</code>、<code>Hornets</code>、<code>Marlins</code>、<code>Bulldogs</code>、<code>Jaguars</code>、<code>Gecko</code>）。</li>
+            <li>中文中 <code>大闸蟹</code>、<code>小龙虾</code>、<code>小鼠</code>/<code>大鼠</code>、<code>生猪</code>/<code>母猪</code>/<code>仔猪</code>、<code>考拉</code>、<code>白鹭</code> 均为单 token，而 <code>长颈鹿</code>、<code>河马</code>、<code>鲸鱼</code>、<code>猫头鹰</code>、<code>哈士奇</code>、<code>柴犬</code> 均会被拆词。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 7: METHOD & REPRODUCIBILITY -->
+    <section id="method" class="section">
+      <div class="section-head">
+        <span class="sec-num">07</span>
+        <div>
+          <h2>实验方法、层区间校准与 API 复现模板</h2>
+          <p class="sec-lead">
+            记录完整的 API 调用约定、校准消融结果及推荐的后续研究方向。所有脚本和请求模板均已脱敏，不含任何真实密钥。
+          </p>
+        </div>
+      </div>
+
+      <div class="two-col method-grid">
+        <div class="card">
+          <h3 class="chart-title">前序校准与消融对照摘要</h3>
+          <div class="table-scroll">
+            <table class="mini-table" id="calibTable">
+              <thead>
+                <tr>
+                  <th>配置</th>
+                  <th>Swap 方向</th>
+                  <th>层区间</th>
+                  <th>输出</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="chart-title">最小复现请求（Neuronpedia <code>POST /api/lens/prompt</code>）</h3>
+          <pre class="code-block"><code>curl -X POST "https://www.neuronpedia.org/api/lens/prompt" \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: YOUR_NEURONPEDIA_API_KEY" \
+  -d '{
+    "modelId": "qwen3.6-27b",
+    "chat": [{
+      "role": "user",
+      "content": "How many legs do the animals that spin webs have? Answer in one word."
+    }],
+    "type": ["JACOBIAN_LENS"],
+    "topN": 8,
+    "temperature": 0,
+    "numCompletionTokens": 8,
+    "enableThinking": false,
+    "steerTokens": [{"token": " spiders", "type": "JACOBIAN_LENS"}],
+    "swapToken":   {"token": " ants",    "type": "JACOBIAN_LENS"},
+    "steerLayers": [0, 1, ..., 63],
+    "stream": false
+  }'</code></pre>
+          <p class="muted small-note">
+            注意：务必显式传入 <code>steerLayers</code>（如 <code>0..63</code>），且 <code>steerTokens[0].token</code> 与 <code>swapToken.token</code> 必须是模型词表中的精确单 token（英文词通常带前导空格 <code>" ants"</code>，中文词不带空格 <code>"蚂蚁"</code>）。
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>Qwen3.6-27B Jacobian Lens Swap 批量实验报告 · 数据采集自 Neuronpedia Public API（2026-12-26）</span>
+      <span><a href="data/batch_swap_summary.csv" download>CSV 数据</a> · <a href="data/batch_swap_results.json" download>JSON 数据</a> · <a href="#top">返回顶部 ↑</a></span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
